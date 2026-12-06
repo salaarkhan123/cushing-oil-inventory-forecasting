@@ -1,0 +1,1052 @@
+---
+title: "Time Series Analysis of Cushing Crude Oil Inventories"
+subtitle: "STAT 370, MacEwan University"
+author: "Salaar Khan and Youssef Sabry"
+date: "2026"
+output:
+  pdf_document:
+    number_sections: true
+    toc: false
+geometry: margin=1in
+fontsize: 11pt
+params:
+  data_file: "../data/cushing_inventory.xlsx"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  warning = FALSE,
+  message = FALSE,
+  fig.width = 8,
+  fig.height = 4.2,
+  fig.align = "center",
+  out.width = "95%"
+)
+
+# Install once if necessary:
+# install.packages(c("readxl", "ggplot2"))
+
+library(readxl)
+library(ggplot2)
+```
+
+\newpage
+
+# Abstract {-}
+
+This study examines weekly crude oil inventories at Cushing, Oklahoma, the delivery point for West Texas Intermediate (WTI) futures contracts, using data from the U.S. Energy Information Administration (EIA). The dataset contains 1,178 weekly observations from April 9, 2004, to October 30, 2026. The objective is to determine whether the history of the series can be used to forecast future weekly inventory levels.
+
+We first examine long-term trends, potential seasonal patterns, and changes in variability. First differencing, autocorrelation analysis, and autoregressive moving average (ARMA) models are then used to characterize the dependence between observations. Finally, forecasting performance is evaluated against a no-change benchmark to determine whether historical inventory information improves one-week-ahead predictions.
+
+<!-- TODO: once the analysis is done, add 1-2 sentences stating the main result (selected model, forecast error vs. benchmark) and the conclusion. The rubric requires results and conclusions in the abstract. Keep the total under 200 words (currently ~125). -->
+
+**Keywords:** Crude oil, Cushing, Time series, ARMA, Forecasting
+
+\newpage
+
+# Introduction
+
+## Background and Importance of Cushing, Oklahoma
+
+Cushing, Oklahoma, is one of the most important crude oil storage and transportation hubs in the United States. Its network of storage tanks and pipelines receives crude oil from producing regions and delivers it to refineries and other destinations. Cushing is also the physical delivery point for West Texas Intermediate (WTI) crude oil futures contracts (U.S. Energy Information Administration [EIA], 2021), and WTI is a major benchmark for pricing crude oil in North America. As a result, the amount of oil stored at Cushing is closely tied to the price of the benchmark itself.
+
+Each week, crude oil enters and leaves Cushing through pipelines and other transportation infrastructure. When more oil enters than leaves, inventories rise, which is referred to as an **inventory build**. When more oil leaves than enters, inventories fall, which is referred to as an **inventory draw**.
+
+These weekly builds and draws carry information about conditions in the crude oil market, since they reflect changes in oil production, refinery demand, and transportation activity. Understanding how inventories move over time is therefore important for oil producers, refiners, traders, and other participants in the energy market, and it motivates the question of whether those movements can be forecast.
+
+## Related Literature
+
+Petroleum inventories have a well-established role in the study of oil markets. Ye, Zyren, and Shore (2005) treat inventory levels as a measure of the balance between supply and demand and use them to build a short-term forecasting model for monthly WTI spot prices. Kilian and Murphy (2014) use inventory data in a structural model of the global oil market to separate speculative demand from other sources of price movement. For Cushing specifically, Büyükşahin, Lee, Moser, and Robe (2013) show that the price gap between WTI and Brent crude is related to storage conditions at the hub.
+
+Most of this work uses inventories as an input for explaining or forecasting prices. This study instead treats the Cushing inventory series as the quantity to be forecast and asks how much of its week-to-week movement is predictable from its own past. A natural reference point comes from the oil price forecasting literature, where the no-change forecast is the conventional benchmark and has proven difficult to beat (Alquist, Kilian, & Vigfusson, 2013). We adopt the same benchmark for inventories.
+
+## Data Source and Description
+
+The data were obtained from the **U.S. Energy Information Administration**, which publicly reports weekly crude oil inventory statistics (EIA, 2026).
+
+The dataset contains **1,178 weekly observations from April 9, 2004, to October 30, 2026**. The variable of interest is the amount of crude oil held in storage at Cushing at the end of each week, excluding the Strategic Petroleum Reserve (SPR). The EIA reports these values in thousands of barrels; for easier interpretation, we converted them to millions of barrels.
+
+## Research Objectives and Approach
+
+The main objective of this study is to investigate whether the history of weekly crude oil inventories at Cushing can be used to forecast future inventory levels.
+
+More specifically, we aim to:
+
+1. describe the long-term behaviour of crude oil inventories;
+2. identify patterns in weekly inventory changes; and
+3. determine whether autoregressive (AR), moving average (MA), or autoregressive moving average (ARMA) models improve one-week-ahead forecasts relative to a simple benchmark that assumes the inventory level remains unchanged.
+
+The analysis proceeds in four steps. The inventory series is first differenced to obtain weekly changes. The sample autocorrelation and partial autocorrelation functions of the changes are then used to identify candidate AR, MA, and ARMA models. The residuals of each fitted model are checked to confirm that no dependence remains. Finally, the models are compared with the no-change benchmark on the accuracy of their one-week-ahead forecasts.
+
+## Research Hypothesis
+
+We hypothesize that historical weekly inventory changes contain useful information about future inventory movements. If so, time series models that incorporate past inventory changes should produce more accurate one-week-ahead forecasts than the no-change benchmark.
+
+# Methodology
+
+## Data Collection
+
+The data were obtained from the U.S. Energy Information Administration (EIA, 2026). The EIA collects end-of-week crude oil stocks from storage operators through its weekly crude oil stocks survey, Form EIA-803, which reports the oil held in tank farms at Cushing separately from other regions, measured as of 7 a.m. Eastern Time each Friday (EIA, n.d.). The resulting figures are published in the EIA's *Weekly Petroleum Status Report*. The series used here is the weekly ending stock of crude oil at Cushing, excluding the Strategic Petroleum Reserve (SPR).
+
+<!-- TODO: state how the file was obtained (downloaded as an Excel file from the EIA website) and the date you downloaded it. -->
+
+The dataset contains **1,178 weekly observations from April 9, 2004, to October 30, 2026**, and two variables:
+
+1. **Date:** the end of the reporting week for each observation.
+2. **Crude oil inventory:** the amount of crude oil held in storage at Cushing, measured in thousands of barrels.
+
+## Data Cleaning and Preparation
+
+The EIA Excel file was imported into R. The file contains descriptive information above the observations, so these metadata rows were skipped during import to ensure that R correctly identified the date and inventory columns. The dates were converted from Excel's numerical date format to R's Date format, the inventory measurements were converted to numeric values, and the observations were arranged in chronological order.
+
+We then checked the data for three problems that would affect a time series analysis:
+
+- **Missing values:** there were none in either variable.
+- **Duplicate dates:** there were none.
+- **Irregular spacing:** all 1,177 intervals between consecutive observations were exactly seven days, confirming a consistent weekly frequency.
+
+All 1,178 observations were therefore retained, and no imputation or removal of observations was necessary. Finally, the inventory values were divided by 1,000 to express them in millions of barrels for easier interpretation.
+
+## Derived Series
+
+Two further series were computed from the cleaned inventory levels.
+
+The first is the weekly change in inventories. Let $X_t$ denote the inventory level at the end of week $t$. The first difference is
+
+$$
+\Delta X_t = X_t - X_{t-1}.
+$$
+
+A positive difference corresponds to an **inventory build** and a negative difference to an **inventory draw**. Differencing serves two purposes: weekly changes are the quantity our research question is about, and differencing is expected to remove the nonstationary behaviour in the mean of the original series. This matters because AR, MA, and ARMA models assume that the series is stationary, so they cannot be fitted directly to a series whose mean level changes over time.
+
+The evidence for this is presented in the exploratory analysis and in the section on differencing and stationarity below.
+
+The second is a **centred 13-week moving average** of the inventory level, which smooths short-term fluctuations and makes longer-term movements easier to see. We chose a 13-week window for three reasons. First, 13 weeks is one quarter of a year, which is long enough to average out week-to-week noise. Second, it is short enough to preserve movements that last a few months, such as the sharp rise and fall in inventories during 2020, which a longer window such as 52 weeks would flatten. Third, 13 is an odd number, so the window is symmetric: each average uses the current week together with the six weeks before it and the six weeks after it. Because a centred average uses observations from after each week, it is used only for descriptive analysis and not for forecasting.
+
+The inventory levels and their weekly changes form the basis for the exploratory analysis and time series modelling in the following sections.
+
+# Exploratory Time Series Analysis
+
+This section examines four characteristics of the inventory series: long-term trend, seasonality, changes in variability, and unusual observations. The analysis here is descriptive; model identification and forecast evaluation follow in the next section.
+
+```{r import-and-check, include=FALSE}
+
+# Import the original EIA Excel file
+raw <- readxl::read_excel(
+  params$data_file,
+  sheet = "Data 1",
+  skip = 2,
+  col_names = FALSE
+)
+
+# Extract date and inventory columns
+inventory <- data.frame(
+  date = as.Date(
+    as.numeric(raw[[1]]),
+    origin = "1899-12-30"
+  ),
+  inventory_mmbbl = as.numeric(raw[[2]]) / 1000
+)
+
+# Remove rows that are not observations
+inventory <- inventory[
+  !is.na(inventory$date) &
+  !is.na(inventory$inventory_mmbbl),
+]
+
+# Arrange observations chronologically
+inventory <- inventory[order(inventory$date), ]
+
+row.names(inventory) <- NULL
+
+# Check the dataset
+stopifnot(
+  nrow(inventory) == 1178,
+  !anyDuplicated(inventory$date),
+  all(diff(inventory$date) == 7),
+  !anyNA(inventory)
+)
+
+# Calculate weekly inventory changes
+inventory$weekly_change <- c(
+  NA_real_,
+  diff(inventory$inventory_mmbbl)
+)
+
+# Calculate centred 13-week moving average
+inventory$ma13 <- as.numeric(
+  stats::filter(
+    inventory$inventory_mmbbl,
+    rep(1/13, 13),
+    sides = 2
+  )
+)
+
+# Weekly changes without the first (undefined) observation
+changes <- inventory[
+  !is.na(inventory$weekly_change),
+]
+
+```
+
+```{r exploratory-checks, include=FALSE}
+
+# These lines reproduce the numbers quoted in the text of this section.
+# They are not printed in the report; run them in the console to verify.
+
+# Mean and standard deviation of weekly changes
+mean(changes$weekly_change)
+sd(changes$weekly_change)
+
+# Average weekly change by calendar month
+round(tapply(changes$weekly_change, format(changes$date, "%m"), mean), 2)
+
+# Number of weekly changes larger than three standard deviations
+sum(abs(changes$weekly_change) > 3 * sd(changes$weekly_change))
+
+```
+
+## Long-Term Trend
+
+Figure 1 shows the weekly inventory levels together with the centred 13-week moving average.
+
+```{r inventory-trend, fig.cap="Weekly Cushing crude oil inventories and centred 13-week moving average."}
+
+ggplot(inventory, aes(x=date)) +
+
+  geom_line(
+    aes(y=inventory_mmbbl, colour="Weekly inventory"),
+    linewidth=0.35
+  ) +
+
+  geom_line(
+    aes(y=ma13, colour="13-week moving average"),
+    linewidth=0.8,
+    na.rm=TRUE
+  ) +
+
+  scale_colour_manual(
+    values=c(
+      "Weekly inventory"="grey55",
+      "13-week moving average"="steelblue4"
+    )
+  ) +
+
+  labs(
+    x="Year",
+    y="Inventory (million barrels)",
+    colour=NULL
+  ) +
+
+  theme_minimal(base_size=11) +
+
+  theme(legend.position="bottom")
+```
+
+The series does not follow a single upward or downward trend. Instead, the moving average shows a sequence of long swings, each lasting between one and several years:
+
+- **2004 to early 2013:** inventories rose from 11.7 million barrels at the start of the sample to about 52 million barrels in January 2013.
+- **2013 to mid-2014:** inventories fell by roughly two-thirds, reaching 17.9 million barrels in July 2014.
+- **Late 2014 to 2017:** inventories climbed to their highest levels in the sample. They remained above 50 million barrels from March 2015 until December 2017 and peaked at 69.4 million barrels in April 2017.
+- **2018 to 2020:** inventories dropped to 21.8 million barrels in August 2018 and then rebounded, reaching 65.4 million barrels in May 2020.
+- **2021 onward:** inventories fell to about 26 million barrels by late October 2021 and have since stayed in a lower range, between roughly 19 and 43 million barrels. The sample ends at 27.3 million barrels.
+
+This behaviour indicates that the inventory level is **nonstationary**. A stationary series fluctuates around a constant mean, but here the average level depends heavily on the period considered: it was about 20 million barrels in 2004–2008, 52 million barrels in 2015–2019, and 27 million barrels from 2022 onward. The series also shows no tendency to return to a fixed level after it moves away. This supports modelling the weekly changes rather than the levels.
+
+## Seasonal Pattern
+
+Crude oil inventories might be expected to follow an annual cycle, because refinery demand for crude oil varies over the year. To check this, we averaged the weekly changes by calendar month over the whole sample. Figure 2 shows the result.
+
+```{r seasonal-months, fig.height=3.6, fig.cap="Average weekly change in Cushing crude oil inventories by calendar month, 2004 to 2026."}
+
+month_avg <- data.frame(
+  month = factor(month.abb, levels = month.abb),
+  avg_change = as.numeric(
+    tapply(
+      changes$weekly_change,
+      as.integer(format(changes$date, "%m")),
+      mean
+    )
+  )
+)
+
+ggplot(month_avg, aes(x=month, y=avg_change)) +
+
+  geom_col(
+    fill="steelblue4",
+    width=0.7
+  ) +
+
+  geom_hline(
+    yintercept=0,
+    colour="grey40"
+  ) +
+
+  labs(
+    x="Month",
+    y="Average weekly change (million barrels)"
+  ) +
+
+  theme_minimal(base_size=11)
+```
+
+The averages show a modest tendency. Inventories tend to build in March and April and again from October to December, by an average of about 0.2 to 0.4 million barrels per week, and tend to draw from May to September, with the largest average draw in June at about 0.5 million barrels per week.
+
+This pattern is weak, however, for two reasons. First, the monthly averages are small compared with the typical size of a weekly change, which has a standard deviation of 1.24 million barrels. Second, the pattern is not repeated consistently: in years such as 2014, 2018, and 2020, the long swings described above dominated any within-year movement.
+
+At this descriptive stage, the series therefore appears to have at most a **weak seasonal pattern** and no stable annual cycle. Seasonality is examined again when the autocorrelation function is presented.
+
+## Changes in Variability
+
+Figure 3 shows the weekly changes in inventories. Positive values are inventory builds and negative values are inventory draws.
+
+```{r weekly-changes, fig.cap="Weekly changes in Cushing crude oil inventories."}
+
+ggplot(changes, aes(x=date, y=weekly_change)) +
+
+  geom_hline(
+    yintercept=0,
+    colour="grey55"
+  ) +
+
+  geom_line(
+    linewidth=0.4,
+    colour="steelblue4"
+  ) +
+
+  labs(
+    x="Year",
+    y="Weekly change (million barrels)"
+  ) +
+
+  theme_minimal(base_size=11)
+```
+
+Unlike the inventory levels, the weekly changes fluctuate around a constant mean that is very close to zero (0.01 million barrels per week), with builds and draws about equally common. Differencing therefore removes the nonstationary behaviour in the mean.
+
+The spread of the changes, however, is not constant over time. Table 1 summarizes the weekly changes over five periods that correspond to the main phases in Figure 1.
+
+```{r variability-table}
+
+period_breaks <- as.Date(c(
+  "2004-01-01", "2009-01-01", "2015-01-01",
+  "2020-01-01", "2022-01-01", "2027-01-01"
+))
+
+period_labels <- c(
+  "2004-2008", "2009-2014", "2015-2019",
+  "2020-2021", "2022-2026"
+)
+
+period <- factor(
+  findInterval(as.numeric(changes$date), as.numeric(period_breaks)),
+  levels = 1:5,
+  labels = period_labels
+)
+
+variability <- data.frame(
+
+  Period = period_labels,
+
+  Weeks = as.integer(table(period)),
+
+  `Mean inventory level` = round(
+    as.numeric(tapply(changes$inventory_mmbbl, period, mean)), 1
+  ),
+
+  `SD of weekly change` = round(
+    as.numeric(tapply(changes$weekly_change, period, sd)), 2
+  ),
+
+  `Largest absolute change` = round(
+    as.numeric(tapply(abs(changes$weekly_change), period, max)), 2
+  ),
+
+  check.names = FALSE
+)
+
+knitr::kable(
+  variability,
+  caption = "Variability of weekly inventory changes by period (million barrels)."
+)
+```
+
+Before 2015, the standard deviation of the weekly changes was about 1.0 million barrels. It rose to about 1.4 million barrels in 2015–2019, peaked at about 1.9 million barrels in 2020–2021, and has since fallen back to about 1.2 million barrels. The same pattern is visible in Figure 3: the changes are tightly clustered around zero in 2005–2006 and 2010–2012, and are much more spread out in 2018 and in 2020–2021.
+
+Large changes also tend to occur close together rather than being scattered evenly through the sample. We conclude that the **variability changes over time**. Differencing stabilizes the mean of the series but not its variance, which matters for the models considered later because AR, MA, and ARMA models assume a constant variance.
+
+## Unusual Observations
+
+Table 2 lists the highest and lowest inventory levels and the largest weekly build and draw in the sample.
+
+```{r unusual-observations}
+
+idx <- c(
+  which.max(inventory$inventory_mmbbl),
+  which.min(inventory$inventory_mmbbl),
+  which.max(inventory$weekly_change),
+  which.min(inventory$weekly_change)
+)
+
+summary_extremes <- data.frame(
+
+  Observation=c(
+    "Highest inventory level",
+    "Lowest inventory level",
+    "Largest weekly build",
+    "Largest weekly draw"
+  ),
+
+  Date=as.character(inventory$date[idx]),
+
+  `Value (million barrels)`=round(
+    c(
+      inventory$inventory_mmbbl[idx[1:2]],
+      inventory$weekly_change[idx[3:4]]
+    ),
+    2
+  ),
+
+  check.names=FALSE
+)
+
+knitr::kable(
+  summary_extremes,
+  caption="Extreme inventory levels and weekly changes."
+)
+```
+
+The highest level, 69.4 million barrels, occurred on April 7, 2017, at the top of the 2015–2017 build-up. The lowest level, 11.7 million barrels, is the first observation in the sample (April 9, 2004), so it reflects where the sample begins rather than an unusual event.
+
+The most unusual observations in the series occur in the spring of 2020, at the start of the COVID-19 pandemic. The largest weekly build (6.42 million barrels, April 3, 2020) and the largest weekly draw (5.59 million barrels, May 15, 2020) occurred only six weeks apart:
+
+- In the six weeks from March 20 to May 1, 2020, inventories rose from 39.3 to 65.4 million barrels, an increase of 26.1 million barrels, or about two-thirds. This period contains the three largest weekly builds in the entire sample (6.42, 5.72, and 4.78 million barrels).
+- In the following four weeks, inventories fell by 13.7 million barrels, including the largest weekly draw in the sample.
+
+These movements coincide with the collapse in demand for petroleum products during the pandemic. With far less crude oil being refined, the surplus was placed into storage, and the limited storage space still available at Cushing contributed to the WTI futures price falling below zero on April 20, 2020, for the first time (EIA, 2020).
+
+More generally, large weekly changes are more common than would be expected if the changes were normally distributed. Eleven weekly changes exceed three standard deviations in size, compared with about three expected under a normal distribution, and four of the eleven occurred in April and May 2020. Smaller clusters of large changes appear in December 2008 to January 2009, January 2018, January 2021, and January 2023.
+
+We treat these observations as genuine market events rather than data errors, since they are consistent with the neighbouring weeks and with the documented events of the period, and we retain them in the analysis. They are nevertheless influential: a small number of extreme weeks can affect both the estimated model parameters and the measured forecast errors.
+
+## Relationships Between Series
+
+This study uses a single time series, the weekly inventory level at Cushing. The weekly changes are a transformation of that series rather than a second variable. Questions about relationships between two series, such as whether they share similar cycles or whether one leads the other, therefore do not apply.
+
+## Summary of Exploratory Findings
+
+The exploratory analysis leads to four conclusions:
+
+1. **Trend:** the inventory level has no single long-term trend but moves in long swings between about 12 and 69 million barrels. It is nonstationary, while its weekly changes fluctuate around a mean close to zero.
+2. **Seasonality:** there is at most a weak tendency for builds in spring and late in the year and draws in summer, with no stable annual cycle.
+3. **Variability:** the variance of the weekly changes is not constant. It was lowest before 2015 and highest in 2020–2021.
+4. **Unusual observations:** the largest weekly movements in the sample occurred in April and May 2020, during the COVID-19 pandemic.
+
+These findings support first differencing the series and modelling the weekly changes, which is the quantity our hypothesis concerns. The changing variance and the extreme observations in 2020 are revisited when the model residuals are examined.
+
+# Differencing and Stationarity
+
+## Order of Differencing
+
+The exploratory analysis showed that the inventory level has no constant mean. We therefore applied first differencing, which replaces each inventory level with its change from the previous week, $\Delta X_t = X_t - X_{t-1}$.
+
+```{r differencing-checks, include=FALSE}
+
+# Numbers quoted in the text of this section (not printed in the report)
+
+second_diff <- diff(changes$weekly_change)
+
+# Standard deviation of the first and second differences
+sd(changes$weekly_change)
+sd(second_diff)
+
+# ACF of the levels at lags 1, 5, 10, 20 and 52
+round(acf(inventory$inventory_mmbbl, lag.max = 52, plot = FALSE)$acf[c(2, 6, 11, 21, 53)], 2)
+
+# ACF of the weekly changes at lags 1 to 10 and at lag 52
+round(acf(changes$weekly_change, lag.max = 52, plot = FALSE)$acf[c(2:11, 53)], 2)
+
+# Lag-1 autocorrelation of the second differences
+round(acf(second_diff, lag.max = 5, plot = FALSE)$acf[2], 2)
+
+# Mean weekly change in each period of Table 1
+round(tapply(changes$weekly_change, period, mean), 2)
+
+```
+
+One difference is sufficient, for two reasons. First, the weekly changes already fluctuate around a constant mean (Figure 3), so no trend remains for a second difference to remove. Second, differencing a second time makes the series less stable rather than more: the standard deviation rises from 1.24 to 1.29 million barrels, and the lag-one autocorrelation changes from 0.46 to $-0.41$. An increase in variance together with a large negative lag-one autocorrelation is a sign of over-differencing. We therefore use first differences only.
+
+## Stationarity of the Differenced Series
+
+Figure 4 compares the sample autocorrelation function (ACF) of the inventory level with that of the weekly change.
+
+```{r acf-comparison, fig.height=3.8, fig.cap="Sample ACF of the inventory level (left) and of the weekly change (right). Dashed lines are approximate 95% bounds."}
+
+par(
+  mfrow = c(1, 2),
+  mar = c(4, 4, 2.5, 1)
+)
+
+acf(
+  inventory$inventory_mmbbl,
+  lag.max = 52,
+  main = "Inventory level"
+)
+
+acf(
+  changes$weekly_change,
+  lag.max = 52,
+  main = "Weekly change"
+)
+```
+
+The two series behave very differently. The ACF of the inventory level decays extremely slowly: it is above 0.99 at a lag of one week, 0.88 at ten weeks, 0.78 at twenty weeks, and still 0.49 after a full year. This slow decay is characteristic of a nonstationary series and confirms the conclusion drawn from Figure 1.
+
+The ACF of the weekly change, in contrast, decays quickly. It is 0.46, 0.36, 0.25, and 0.18 at lags one to four, falls to near zero by lags five and six, and is below 0.1 in absolute size at all longer lags. This rapid decay is the behaviour expected of a stationary series. The autocorrelation at a lag of 52 weeks is $-0.02$, well inside the 95% bounds, so the ACF gives no evidence of an annual seasonal cycle, in agreement with the weak seasonal pattern found earlier.
+
+Taken together with Figure 3, these results indicate that the differenced series is **stationary in the mean**. The weekly changes fluctuate around zero with no trend, their average is within 0.07 million barrels of zero in each of the five periods of Table 1, and their dependence on past values dies out within a few weeks. The one departure from stationarity is the variance, which is larger in 2018 and in 2020–2021 than in the rest of the sample. We therefore treat the differenced series as approximately stationary and suitable for AR, MA, and ARMA modelling, and we note the changing variance as a limitation.
+
+The significant autocorrelations at the first four lags also show that the weekly changes are not white noise: they depend on their own recent past. This is the dependence that our hypothesis concerns.
+
+# Preliminary Regression Analysis
+
+Our hypothesis is that past weekly inventory changes contain information about future changes. The ACF of the weekly changes suggests that they do. Before fitting ARMA models, we examine the simplest version of this idea: whether the change in one week is related to the change in the week before. The two variables of interest are therefore the weekly change, $\Delta X_t$, and the previous week's change, $\Delta X_{t-1}$.
+
+```{r lag-regression, include=FALSE}
+
+# Pair each weekly change with the change in the previous week
+lagged <- data.frame(
+  date = changes$date[-1],
+  change = changes$weekly_change[-1],
+  previous_change = changes$weekly_change[-nrow(changes)]
+)
+
+# Regression of this week's change on last week's change
+fit <- lm(change ~ previous_change, data = lagged)
+
+lagged$residual <- resid(fit)
+
+# Numbers quoted in the text (not printed in the report)
+summary(fit)
+cor(lagged$change, lagged$previous_change)
+mean(sign(lagged$change) == sign(lagged$previous_change))
+round(acf(lagged$residual, lag.max = 10, plot = FALSE)$acf[2:11], 3)
+1.96 / sqrt(nrow(lagged))
+Box.test(lagged$residual, lag = 10, type = "Ljung-Box")
+
+```
+
+## Scatterplot
+
+Figure 5 plots each weekly change against the change in the previous week.
+
+```{r lag-scatterplot, fig.height=4.6, out.width="75%", fig.cap="Weekly change in inventories against the previous week's change, with the fitted regression line."}
+
+ggplot(lagged, aes(x=previous_change, y=change)) +
+
+  geom_hline(yintercept=0, colour="grey75") +
+
+  geom_vline(xintercept=0, colour="grey75") +
+
+  geom_point(
+    colour="steelblue4",
+    alpha=0.35,
+    size=0.9
+  ) +
+
+  geom_smooth(
+    method="lm",
+    formula=y ~ x,
+    se=FALSE,
+    colour="grey20",
+    linewidth=0.6
+  ) +
+
+  labs(
+    x="Previous week's change (million barrels)",
+    y="Weekly change (million barrels)"
+  ) +
+
+  theme_minimal(base_size=11)
+```
+
+The scatterplot shows a moderate positive linear relationship, with a correlation of 0.46. Weeks with an inventory build tend to follow weeks with a build, and weeks with a draw tend to follow weeks with a draw: consecutive changes have the same sign in 63% of weeks. There is no sign of curvature, so a straight line is a reasonable description. The points are widely scattered around the line, however, and a small number of extreme weeks, most of them from 2020, lie far from the main cluster.
+
+## Fitted Regression Model
+
+We fitted the simple linear regression
+
+$$
+\Delta X_t = \beta_0 + \beta_1 \, \Delta X_{t-1} + \varepsilon_t
+$$
+
+by least squares, using the 1,176 pairs of consecutive weekly changes. Table 3 gives the estimates.
+
+```{r regression-table}
+
+coefs <- summary(fit)$coefficients
+
+regression_table <- data.frame(
+
+  Term = c("Intercept", "Previous week's change"),
+
+  Estimate = round(coefs[, 1], 3),
+
+  `Std. error` = round(coefs[, 2], 3),
+
+  `t value` = round(coefs[, 3], 2),
+
+  `p-value` = ifelse(
+    coefs[, 4] < 0.001,
+    "< 0.001",
+    sprintf("%.3f", coefs[, 4])
+  ),
+
+  check.names = FALSE
+)
+
+knitr::kable(
+  regression_table,
+  row.names = FALSE,
+  caption = "Regression of the weekly inventory change on the previous week's change."
+)
+```
+
+The fitted model is
+
+$$
+\widehat{\Delta X}_t = 0.007 + 0.455 \, \Delta X_{t-1}.
+$$
+
+The slope is positive and highly significant ($t = 17.5$, $p < 0.001$). It means that a build of one million barrels in a given week is followed, on average, by a build of about 0.46 million barrels in the next week. Because the slope is less than one, the effect of a large build or draw fades over the following weeks rather than persisting. The intercept is not significantly different from zero, which is consistent with the weekly changes having no systematic drift.
+
+The model explains about 21% of the variation in weekly changes ($R^2 = 0.207$). Its residual standard error is 1.10 million barrels, compared with a standard deviation of 1.24 million barrels for the weekly changes themselves. Since the no-change benchmark predicts a weekly change of zero, this corresponds to a typical in-sample error about 11% smaller than that of the benchmark. This is preliminary evidence in favour of our hypothesis, although it is measured on the same data used to fit the model and not on out-of-sample forecasts.
+
+## Residual Analysis
+
+If the regression captured all of the dependence in the weekly changes, its residuals would be white noise: uncorrelated over time, with constant mean and variance. Figure 6 plots the residuals over time, and Figure 7 shows their sample autocorrelation function (ACF).
+
+```{r residual-plot, fig.cap="Residuals from the regression of the weekly change on the previous week's change."}
+
+ggplot(lagged, aes(x=date, y=residual)) +
+
+  geom_hline(
+    yintercept=0,
+    colour="grey55"
+  ) +
+
+  geom_line(
+    linewidth=0.4,
+    colour="steelblue4"
+  ) +
+
+  labs(
+    x="Year",
+    y="Residual (million barrels)"
+  ) +
+
+  theme_minimal(base_size=11)
+```
+
+```{r residual-acf, fig.cap="Sample ACF of the regression residuals. Dashed lines are approximate 95% bounds."}
+
+acf(
+  lagged$residual,
+  lag.max = 30,
+  main = ""
+)
+```
+
+The residuals are centred on zero throughout the sample and show no trend, so the model describes the mean of the weekly changes adequately. Their spread is not constant, however. As with the weekly changes themselves, the residuals are larger in 2018 and in 2020–2021 than in the earlier years, and the largest residual in the sample (4.8 million barrels) occurs in the week of April 3, 2020.
+
+The ACF shows that the residuals are **not white noise**. The autocorrelations at lags 1 to 4 ($-0.09$, $0.14$, $0.08$, and $0.09$) all fall outside the approximate 95% bounds of $\pm 0.06$, whereas for white noise only about one lag in twenty would be expected to do so by chance. The dependence that remains is small compared with the lag-one correlation of 0.46 in the original changes, but it is systematic.
+
+We conclude that the previous week's change is a useful predictor, but a single lag does not capture all of the dependence in the series. The weekly change also depends on changes from two or more weeks earlier. This motivates the AR, MA, and ARMA models considered next, which allow for dependence over more than one week.
+
+# Model Identification
+
+This section brings the earlier findings together into a model for the inventory series. We first state the model for the trend and seasonal behaviour, then examine what is left after that model is removed, and finally use the sample ACF and partial autocorrelation function (PACF) to propose a model for the remaining dependence.
+
+```{r identification-checks, include=FALSE}
+
+# Numbers quoted in the text of this section (not printed in the report)
+
+# A straight-line trend fitted to the inventory level
+trend_fit <- lm(inventory_mmbbl ~ as.numeric(date), data = inventory)
+summary(trend_fit)$r.squared
+acf(resid(trend_fit), lag.max = 1, plot = FALSE)$acf[2]
+
+# ACF and PACF of the weekly changes at lags 1 to 10
+round(acf(changes$weekly_change, lag.max = 10, plot = FALSE)$acf[2:11], 3)
+round(pacf(changes$weekly_change, lag.max = 10, plot = FALSE)$acf[1:10], 3)
+
+# Approximate 95% bound
+1.96 / sqrt(nrow(changes))
+
+```
+
+## Model for Trend and Seasonality
+
+We model the inventory level as
+
+$$
+X_t = X_{t-1} + Y_t ,
+$$
+
+where $Y_t$ is a stationary process with mean zero. Under this model, each week's inventory level is the previous week's level plus a change, so the trend is not a fixed function of time but builds up from the accumulated weekly changes. The model has no deterministic trend term, no drift term, and no seasonal term. Each of these choices follows from the earlier analysis:
+
+- **No deterministic trend.** Figure 1 shows long swings in both directions rather than movement along a line or curve. A straight-line trend fitted to the inventory level explains only about 6% of its variation, and the residuals from that fit have a lag-one autocorrelation of 0.995, so they are as nonstationary as the original series. Removing a trend line therefore does not work for this series, whereas differencing does (Figure 4).
+- **No drift.** The average weekly change is 0.01 million barrels and is not significantly different from zero, so the model does not need a constant term.
+- **No seasonal component.** The seasonal pattern in Figure 2 is weak and inconsistent from year to year, and the ACF of the weekly changes in Figure 4 shows no spike at a lag of 52 weeks.
+
+## The Residual Process
+
+Fitting this model amounts to first differencing, and its residuals are the weekly changes, $Y_t = X_t - X_{t-1}$. These were examined in the previous sections, with two conclusions.
+
+First, the residuals appear **stationary in the mean**. Figure 3 shows that they fluctuate around zero with no trend, and Figure 4 shows that their ACF decays quickly. The exception is their variance, which is larger in 2018 and in 2020–2021.
+
+Second, the residuals are **not white noise**. For white noise, the sample autocorrelations at all lags would lie within the 95% bounds apart from the occasional chance exceedance. Here the autocorrelations at lags one to four (0.46, 0.36, 0.25, and 0.18) are far outside the bounds. The weekly changes therefore contain structure that a further model can describe, which is what our hypothesis requires.
+
+## Proposed Model for the Residual Process
+
+To choose a model for $Y_t$, Figure 8 shows the sample ACF and PACF of the weekly changes.
+
+```{r acf-pacf, fig.height=3.8, fig.cap="Sample ACF (left) and PACF (right) of the weekly change in inventories. Dashed lines are approximate 95% bounds."}
+
+par(
+  mfrow = c(1, 2),
+  mar = c(4, 4, 2.5, 1)
+)
+
+acf(
+  changes$weekly_change,
+  lag.max = 30,
+  main = "ACF"
+)
+
+pacf(
+  changes$weekly_change,
+  lag.max = 30,
+  main = "PACF"
+)
+```
+
+The two functions show different patterns:
+
+- The **ACF tails off** gradually. It declines from 0.46 at lag one to 0.18 at lag four, with each value roughly three-quarters of the one before it, and it does not drop to zero abruptly after any particular lag.
+- The **PACF cuts off** after lag two. It is 0.46 at lag one and 0.19 at lag two, both clearly outside the 95% bounds of $\pm 0.06$, and then falls to 0.05 at lag three and 0.01 at lag four, both inside the bounds.
+
+An ACF that tails off combined with a PACF that cuts off after lag $p$ is the pattern produced by an autoregressive model of order $p$. For a moving average model the roles are reversed: the ACF would cut off and the PACF would tail off, which is not what we observe. We therefore propose an **AR(2) model** for the weekly changes:
+
+$$
+Y_t = \phi_1 Y_{t-1} + \phi_2 Y_{t-2} + W_t ,
+$$
+
+where $W_t$ is white noise. Combined with the model for the trend, this corresponds to an ARIMA(2,1,0) model for the inventory level: the change in a given week depends on the changes in the two preceding weeks.
+
+This choice is consistent with the regression in the previous section. That regression used only one lag, and its residuals were still autocorrelated, which indicated that the change from two weeks earlier also carries information.
+
+Two qualifications apply. First, the PACF has small values just outside the bounds at lags five and seven (both about $-0.08$). With 30 lags plotted, one or two exceedances of this size are expected by chance, so we do not add terms for them at this stage. Second, the steady, roughly geometric decay of the ACF from lag one onward is also the pattern produced by an ARMA(1,1) model, so we treat ARMA(1,1) as an alternative candidate. Both models are estimated and compared in the next stage of the analysis, together with the no-change benchmark.
+
+# Model Estimation and Forecast Evaluation
+
+This section tests our hypothesis directly. We estimate the candidate models, check their residuals, and compare their one-week-ahead forecasts with those of the no-change benchmark on data that were not used for estimation.
+
+```{r model-fitting, include=FALSE}
+
+f1 <- function(x) sprintf("%.1f", x)
+f2 <- function(x) sprintf("%.2f", x)
+f3 <- function(x) sprintf("%.3f", x)
+
+# Weekly changes, split into a training sample and a test sample
+y <- changes$weekly_change
+y_dates <- changes$date
+
+is_train <- y_dates <= as.Date("2021-12-31")
+
+y_train <- y[is_train]
+n_train <- length(y_train)
+n_test <- sum(!is_train)
+
+# Candidate models, estimated on the training sample only.
+# No constant is included because the mean weekly change is zero.
+fits <- list(
+  "AR(1)" = arima(y_train, order = c(1, 0, 0), include.mean = FALSE),
+  "AR(2)" = arima(y_train, order = c(2, 0, 0), include.mean = FALSE),
+  "ARMA(1,1)" = arima(y_train, order = c(1, 0, 1), include.mean = FALSE)
+)
+
+# Ljung-Box test on the residuals of each model (20 lags)
+n_params <- sapply(fits, function(f) length(coef(f)))
+
+ljung_p <- mapply(
+  function(f, k) {
+    Box.test(residuals(f), lag = 20, type = "Ljung-Box", fitdf = k)$p.value
+  },
+  fits,
+  n_params
+)
+
+# One-week-ahead forecasts of the weekly change for every week,
+# using the coefficients estimated on the training sample
+one_step <- function(fit, y) {
+
+  est <- coef(fit)
+  phi <- unname(est[grepl("^ar", names(est))])
+  theta <- unname(est[grepl("^ma", names(est))])
+
+  n <- length(y)
+  pred <- numeric(n)
+  e <- numeric(n)
+
+  for (t in seq_len(n)) {
+
+    ar_part <- 0
+    for (j in seq_along(phi)) {
+      if (t - j >= 1) ar_part <- ar_part + phi[j] * y[t - j]
+    }
+
+    ma_part <- 0
+    for (j in seq_along(theta)) {
+      if (t - j >= 1) ma_part <- ma_part + theta[j] * e[t - j]
+    }
+
+    pred[t] <- ar_part + ma_part
+    e[t] <- y[t] - pred[t]
+  }
+
+  pred
+}
+
+preds <- lapply(fits, one_step, y = y)
+
+# Forecast errors on the test sample.
+# The no-change benchmark forecasts a weekly change of zero.
+actual_test <- y[!is_train]
+
+errors <- c(
+  list("No-change benchmark" = actual_test),
+  lapply(preds, function(p) actual_test - p[!is_train])
+)
+
+rmse <- sapply(errors, function(e) sqrt(mean(e^2)))
+mae <- sapply(errors, function(e) mean(abs(e)))
+
+# Quantities quoted in the text
+phi1 <- coef(fits[["AR(2)"]])[["ar1"]]
+phi2 <- coef(fits[["AR(2)"]])[["ar2"]]
+
+aic_ar1 <- fits[["AR(1)"]]$aic
+aic_ar2 <- fits[["AR(2)"]]$aic
+aic_arma <- fits[["ARMA(1,1)"]]$aic
+
+lb_ar2 <- ljung_p[["AR(2)"]]
+lb_arma <- ljung_p[["ARMA(1,1)"]]
+
+rmse_bench <- rmse[["No-change benchmark"]]
+rmse_ar2 <- rmse[["AR(2)"]]
+mae_bench <- mae[["No-change benchmark"]]
+mae_ar2 <- mae[["AR(2)"]]
+
+gain_rmse <- 100 * (1 - rmse_ar2 / rmse_bench)
+gain_mae <- 100 * (1 - mae_ar2 / mae_bench)
+
+share_better <- 100 * mean(abs(errors[["AR(2)"]]) < abs(actual_test))
+
+```
+
+## Training and Test Samples
+
+To measure forecast accuracy fairly, the models must be evaluated on observations that played no part in estimating them. We therefore divided the weekly changes into two parts:
+
+- a **training sample** of `r n_train` weekly changes, from April 16, 2004, to December 31, 2021, used to estimate the models; and
+- a **test sample** of `r n_test` weekly changes, from January 7, 2022, to October 30, 2026, used only to evaluate the forecasts.
+
+The test sample is the most recent 21% of the data. For each week in the test sample, every model produces a forecast of that week's change using only the observations available up to the previous week, with its coefficients held fixed at the values estimated from the training sample.
+
+## Estimated Models
+
+We estimated three models for the weekly changes by maximum likelihood: the AR(2) model proposed in the previous section, the ARMA(1,1) alternative, and an AR(1) model for comparison, since it corresponds to the single-lag regression fitted earlier. None of the models includes a constant, because the mean weekly change is zero. Table 4 gives the estimates.
+
+```{r estimates-table}
+
+coef_text <- function(fit, name) {
+  est <- coef(fit)
+  se <- sqrt(diag(fit$var.coef))
+  if (name %in% names(est)) {
+    sprintf("%.3f (%.3f)", est[[name]], se[[name]])
+  } else {
+    "-"
+  }
+}
+
+estimates_table <- data.frame(
+
+  Model = names(fits),
+
+  `Lag-1 AR` = sapply(fits, coef_text, name = "ar1"),
+
+  `Lag-2 AR` = sapply(fits, coef_text, name = "ar2"),
+
+  `Lag-1 MA` = sapply(fits, coef_text, name = "ma1"),
+
+  `Residual SD` = sprintf("%.3f", sapply(fits, function(f) sqrt(f$sigma2))),
+
+  AIC = sprintf("%.1f", sapply(fits, function(f) f$aic)),
+
+  `Ljung-Box p-value` = ifelse(
+    ljung_p < 0.001,
+    "< 0.001",
+    sprintf("%.3f", ljung_p)
+  ),
+
+  check.names = FALSE
+)
+
+knitr::kable(
+  estimates_table,
+  row.names = FALSE,
+  caption = "Models for the weekly change, estimated on the training sample. Standard errors are in parentheses."
+)
+```
+
+The fitted AR(2) model is
+
+$$
+\widehat{\Delta X}_t = `r f3(phi1)` \, \Delta X_{t-1} + `r f3(phi2)` \, \Delta X_{t-2} .
+$$
+
+Both coefficients are positive and several standard errors away from zero. The model says that the expected change in a given week is about `r f2(phi1)` of the previous week's change plus about `r f2(phi2)` of the change two weeks earlier, so a build or draw tends to be followed by further, smaller movements in the same direction.
+
+The AR(2) and ARMA(1,1) models fit the training sample almost equally well: their AIC values are `r f1(aic_ar2)` and `r f1(aic_arma)`. Both fit substantially better than the AR(1) model, whose AIC is `r f1(aic_ar1)`. This confirms that a single lag is not enough. Because the AR(2) and ARMA(1,1) models cannot be separated on fit, we take AR(2) as our main model: it is the model indicated by the PACF, and its coefficients have a direct interpretation.
+
+## Residual Diagnostics
+
+If a model is adequate, its residuals should behave like white noise. Figure 9 shows the sample ACF of the AR(2) residuals, and the last column of Table 4 gives the p-value of the Ljung–Box test, which tests whether the first 20 residual autocorrelations are jointly zero.
+
+```{r arima-residual-acf, fig.height=3.8, out.width="75%", fig.cap="Sample ACF of the residuals from the AR(2) model. Dashed lines are approximate 95% bounds."}
+
+acf(
+  residuals(fits[["AR(2)"]]),
+  lag.max = 30,
+  main = ""
+)
+```
+
+For the AR(1) model, the Ljung–Box test clearly rejects white noise, in agreement with the residual analysis of the single-lag regression. For the AR(2) and ARMA(1,1) models, almost all of the autocorrelation has been removed. The large autocorrelations at lags one to four that were present in the weekly changes are no longer visible in Figure 9, and the remaining values are small, mostly within the 95% bounds. The Ljung–Box p-values, `r f3(lb_ar2)` for AR(2) and `r f3(lb_arma)` for ARMA(1,1), are close to the 5% level, which indicates that a small amount of dependence may remain, mainly around lag seven.
+
+We regard the AR(2) model as adequate for forecasting, with two qualifications. A small amount of autocorrelation may be left in the residuals, and, as noted earlier, the variance of the residuals is not constant over time. Neither affects the point forecasts that our hypothesis concerns, but both mean that the standard errors in Table 4 should be read as approximate.
+
+## Forecast Evaluation
+
+Each model forecasts the weekly change, and the forecast of the inventory level is the previous week's level plus the forecast change. For the AR(2) model,
+
+$$
+\widehat{X}_{t+1} = X_t + `r f3(phi1)` \, \Delta X_t + `r f3(phi2)` \, \Delta X_{t-1} .
+$$
+
+The no-change benchmark forecasts that the level stays where it is, $\widehat{X}_{t+1} = X_t$, which is the same as forecasting a weekly change of zero. Because both forecasts start from the same observed level $X_t$, the error in forecasting the level equals the error in forecasting the change, so the comparison below applies to the inventory level itself.
+
+We measure accuracy over the test sample using the root mean squared error (RMSE) and the mean absolute error (MAE), both in millions of barrels. Table 5 gives the results.
+
+```{r accuracy-table}
+
+accuracy_table <- data.frame(
+
+  Model = names(errors),
+
+  RMSE = sprintf("%.3f", rmse),
+
+  MAE = sprintf("%.3f", mae),
+
+  `RMSE reduction relative to benchmark` = sprintf(
+    "%.1f%%",
+    100 * (1 - rmse / rmse_bench)
+  ),
+
+  check.names = FALSE
+)
+
+knitr::kable(
+  accuracy_table,
+  row.names = FALSE,
+  caption = "Accuracy of one-week-ahead forecasts over the test sample, January 2022 to October 2026 (million barrels)."
+)
+```
+
+All three models forecast more accurately than the no-change benchmark. The AR(2) model has an RMSE of `r f2(rmse_ar2)` million barrels, compared with `r f2(rmse_bench)` for the benchmark, a reduction of `r f1(gain_rmse)`%. Its MAE is `r f2(mae_ar2)` compared with `r f2(mae_bench)`, a reduction of `r f1(gain_mae)`%. Week by week, the AR(2) forecast was closer to the actual inventory level than the benchmark in `r f1(share_better)`% of the test weeks.
+
+The three models differ very little from one another: their RMSE values agree to within a few thousandths of a million barrels. Most of the improvement over the benchmark therefore comes from using the most recent weekly change, and the second lag, although it clearly improves the fit to the training sample, adds little to forecast accuracy out of sample.
+
+Figure 10 shows the actual weekly changes over the test sample together with the AR(2) forecasts.
+
+```{r forecast-plot, fig.cap="Actual weekly changes and AR(2) one-week-ahead forecasts over the test sample."}
+
+forecast_plot <- data.frame(
+  date = rep(y_dates[!is_train], 2),
+  value = c(actual_test, preds[["AR(2)"]][!is_train]),
+  series = rep(
+    c("Actual weekly change", "AR(2) forecast"),
+    each = n_test
+  )
+)
+
+ggplot(forecast_plot, aes(x=date, y=value, colour=series)) +
+
+  geom_hline(
+    yintercept=0,
+    colour="grey75"
+  ) +
+
+  geom_line(linewidth=0.5) +
+
+  scale_colour_manual(
+    values=c(
+      "Actual weekly change"="grey60",
+      "AR(2) forecast"="steelblue4"
+    )
+  ) +
+
+  labs(
+    x="Year",
+    y="Weekly change (million barrels)",
+    colour=NULL
+  ) +
+
+  theme_minimal(base_size=11) +
+
+  theme(legend.position="bottom")
+```
+
+The forecasts follow the direction of the actual changes but are much smaller in size. This is expected: the model predicts only the part of each change that is related to the previous two weeks, and most of the week-to-week movement remains unpredictable. The benchmark corresponds to the horizontal line at zero.
+
+## Assessment of the Hypothesis
+
+Our hypothesis was that historical weekly inventory changes contain useful information about future inventory movements, so that time series models based on past changes would forecast more accurately than the no-change benchmark. The results support this hypothesis. On `r n_test` weeks of data not used for estimation, the AR(2) model reduced the one-week-ahead RMSE by `r f1(gain_rmse)`% and the MAE by `r f1(gain_mae)`% relative to the benchmark.
+
+The improvement is consistent but modest. The typical forecast error remains above one million barrels per week, so past changes explain only a minority of the movement in inventories, and the result is based on a single test period.
+
+<!-- Discussion and Future Work go here. -->
+
+\newpage
+
+# References {-}
+
+<!-- Check the reference style your instructor wants; these are APA 7. Fill in the retrieval date for the EIA data. -->
+
+Alquist, R., Kilian, L., & Vigfusson, R. J. (2013). Forecasting the price of oil. In G. Elliott & A. Timmermann (Eds.), *Handbook of economic forecasting* (Vol. 2, pp. 427–507). Elsevier.
+
+Büyükşahin, B., Lee, T. K., Moser, J. T., & Robe, M. A. (2013). Physical markets, paper markets and the WTI-Brent spread. *The Energy Journal, 34*(3), 129–152. https://doi.org/10.5547/01956574.34.3.7
+
+Kilian, L., & Murphy, D. P. (2014). The role of inventories and speculative trading in the global market for crude oil. *Journal of Applied Econometrics, 29*(3), 454–478.
+
+U.S. Energy Information Administration. (n.d.). *Form EIA-803, Weekly crude oil stocks report: Instructions*. https://www.eia.gov/survey/form/eia_803/instructions.pdf
+
+U.S. Energy Information Administration. (2020, April 27). *Low liquidity and limited available storage pushed WTI crude oil futures prices below zero*. Today in Energy. https://www.eia.gov/todayinenergy/detail.php?id=43495
+
+U.S. Energy Information Administration. (2021, September). *Crude oil inventories in Cushing, Oklahoma, are down more than 40% from start of 2021*. Today in Energy. https://www.eia.gov/todayinenergy/detail.php?id=49636
+
+U.S. Energy Information Administration. (2026). *Weekly Cushing, OK ending stocks excluding SPR of crude oil* [Data set]. Retrieved [DATE], from https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s=W_EPC0_SAX_YCUOK_MBBL&f=W
+
+Ye, M., Zyren, J., & Shore, J. (2005). A monthly crude oil spot price forecasting model using relative inventories. *International Journal of Forecasting, 21*(3), 491–501. https://doi.org/10.1016/j.ijforecast.2005.01.001
